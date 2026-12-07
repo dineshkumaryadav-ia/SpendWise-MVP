@@ -39,9 +39,24 @@ def initialize_database():
         transaction_date TEXT, transaction_type TEXT, category TEXT,
         amount REAL, payment_method TEXT, description TEXT
     )""")
-    columns = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
+    columns = {
+        r["name"].lower()
+        for r in conn.execute("PRAGMA table_info(transactions)").fetchall()
+    }
     if "user_id" not in columns:
-        conn.execute("ALTER TABLE transactions ADD COLUMN user_id INTEGER REFERENCES users(id)")
+        try:
+            conn.execute(
+                "ALTER TABLE transactions ADD COLUMN user_id INTEGER REFERENCES users(id)"
+            )
+        except sqlite3.OperationalError as exc:
+            # Another app instance or an existing schema may have added the
+            # column between the schema check and ALTER TABLE.
+            refreshed_columns = {
+                r["name"].lower()
+                for r in conn.execute("PRAGMA table_info(transactions)").fetchall()
+            }
+            if "user_id" not in refreshed_columns:
+                raise exc
     conn.execute("""CREATE INDEX IF NOT EXISTS idx_transactions_user_date
                      ON transactions(user_id, transaction_date)""")
     conn.commit()
